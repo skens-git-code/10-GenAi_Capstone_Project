@@ -1,0 +1,152 @@
+[
+  {
+    "id": "RET001",
+    "category": "Re-engagement Campaign",
+    "trigger": "high_days_since_purchase",
+    "title": "Win-Back Email Sequence",
+    "strategy": "Launch a 3-email win-back sequence starting with a personalized 'We miss you' message, followed by a 15% discount offer on their preferred category, and a final urgency email with a 24-hour expiry offer.",
+    "action_items": ["Send personalized win-back email within 24 hours", "Offer time-limited discount (15-20%) on preferred category", "Include curated product recommendations based on purchase history"],
+    "expected_impact": "25-35% re-engagement rate",
+    "priority": "high"
+  },
+  {
+    "id": "RET002",
+    "category": "Loyalty Upgrade",
+    "trigger": "low_membership_tier",
+    "title": "Tier Upgrade Incentive Program",
+    "strategy": "Offer a temporary tier upgrade (e.g., Bronze to Silver) for 30 days to let customers experience premium benefits. Show them exactly how much more they would save by upgrading permanently.",
+    "action_items": ["Calculate tier upgrade cost vs. savings for this customer", "Send personalized upgrade offer with ROI breakdown", "Provide free shipping for 30 days as trial benefit"],
+    "expected_impact": "40% conversion to paid tier upgrade",
+    "priority": "high"
+  },
+  {
+    "id": "RET003",
+    "category": "Cart Recovery",
+    "trigger": "high_cart_abandonment_rate",
+    "title": "Smart Cart Abandonment Recovery",
+    "strategy": "Implement a multi-touch cart recovery: push notification within 1 hour, email with cart contents within 3 hours, and a SMS with discount code within 24 hours if cart remains abandoned.",
+    "action_items": ["Enable push notification for cart reminder (1hr)", "Send cart recovery email with product images (3hr)", "Offer 10% discount via SMS if still abandoned (24hr)"],
+    "expected_impact": "30-45% cart recovery rate",
+    "priority": "high"
+  },
+  {
+    "id": "RET004",
+    "category": "Customer Service",
+    "trigger": "high_support_tickets",
+    "title": "Proactive Support Outreach",
+    "strategy": "Assign a dedicated customer success manager. Schedule a proactive call to understand pain points. Offer expedited resolution, compensation credits, and personalized service SLAs.",
+    "action_items": ["Assign dedicated support agent within 2 hours", "Offer account credit ($10-25) as goodwill gesture", "Schedule proactive feedback call to understand issues"],
+    "expected_impact": "50% reduction in churn probability for resolved complaints",
+    "priority": "critical"
+  },
+  {
+    "id": "RET005",
+    "category": "Personalization",
+    "trigger": "low_email_open_rate",
+    "title": "Hyper-Personalized Content Strategy",
+    "strategy": "Switch from generic emails to AI-driven hyper-personalized content. Use purchase history to curate category-specific newsletters. Test subject lines and send times using A/B testing.",
+    "action_items": ["Segment customer into personalized email cohort", "A/B test 5 different subject line formats", "Optimize send time based on historical open patterns"],
+    "expected_impact": "45% improvement in email engagement",
+    "priority": "medium"
+  },
+  {
+    "id": "RET006",
+    "category": "App Engagement",
+    "trigger": "low_app_sessions",
+    "title": "Gamified App Re-engagement",
+    "strategy": "Introduce a points-based gamification system in the app. Award daily login streaks, bonus points for browsing, and 2x points weekends. Show a personalized dashboard with points progress.",
+    "action_items": ["Enable daily login reward streak (5-50 points)", "Send push notification with personalized daily deal", "Create weekly challenge tied to preferred category"],
+    "expected_impact": "60% increase in weekly active users",
+    "priority": "medium"
+  },
+  {
+    "id": "RET007",
+    "category": "Price Sensitivity",
+    "trigger": "high_discount_usage",
+    "title": "Smart Discount Management",
+    "strategy": "Transition heavy discount users to a loyalty points system that feels equally rewarding but has lower margin impact. Offer exclusive members-only sales instead of blanket discounts.",
+    "action_items": ["Enroll in RetainIQ Rewards Points program", "Offer exclusive flash sale access (members only)", "Provide personalized deal alerts on wishlist items"],
+    "expected_impact": "35% retention rate with 15% lower discount cost",
+    "priority": "medium"
+  },
+  {
+    "id": "RET008",
+    "category": "Return Management",
+    "trigger": "high_return_rate",
+    "title": "Return Experience Optimization",
+    "strategy": "Analyze return reasons to identify product quality or sizing issues. Improve product pages with better size guides and 360-degree views. Offer hassle-free returns as a retention tool while addressing root causes.",
+    "action_items": ["Audit top returned products in this customer's category", "Provide virtual try-on or enhanced product visualization", "Offer alternative product recommendations to prevent returns"],
+    "expected_impact": "40% reduction in return rate within 90 days",
+    "priority": "medium"
+  },
+  {
+    "id": "RET009",
+    "category": "Payment Optimization",
+    "trigger": "high_payment_failures",
+    "title": "Frictionless Payment Recovery",
+    "strategy": "Implement smart payment retry logic with bank-specific retry timing. Offer alternative payment methods (UPI, BNPL, wallets). Send a helpful, non-alarming payment update request.",
+    "action_items": ["Enable smart payment retry at optimal banking hours", "Offer Buy Now Pay Later (BNPL) option", "Send friendly payment update reminder with support link"],
+    "expected_impact": "70% payment recovery rate",
+    "priority": "critical"
+  },
+  {
+    "id": "RET010",
+    "category": "Community Building",
+    "trigger": "low_reviews_referrals",
+    "title": "Community & Social Proof Program",
+    "strategy": "Build social capital by incentivizing reviews and referrals. Offer reward points for each verified review and a 20% commission on successful referrals. Feature top reviewers on homepage.",
+    "action_items": ["Launch Refer & Earn program with 20% commission", "Offer 100 bonus points per verified product review", "Feature customer as 'Community Star' with social badge"],
+    "expected_impact": "3x increase in organic reviews and referral traffic",
+    "priority": "low"
+  },
+  {
+    "id": "RET011",
+    "category": "Subscription Retention",
+    "trigger": "low_subscription_months",
+    "title": "Early-Stage Loyalty Accelerator",
+    "strategy": "New customers (< 6 months) are at highest churn risk. Deploy an onboarding success sequence: personalized welcome, first-order discount, purchase milestone rewards, and a 3-month retention incentive.",
+    "action_items": ["Execute 30-60-90 day onboarding journey", "Offer first anniversary reward (12-month milestone)", "Provide dedicated new customer support priority lane"],
+    "expected_impact": "55% improvement in first-year retention",
+    "priority": "high"
+  },
+  {
+    "id": "RET012",
+    "category": "VIP Retention",
+    "trigger": "high_value_customer",
+    "title": "White-Glove VIP Retention Program",
+    "strategy": "High-value customers (top 10% by spend) get white-glove treatment: personal shopping assistant, early access to sales, exclusive product launches, free expedited shipping forever, and quarterly gift.",
+    "action_items": ["Assign dedicated VIP customer success manager", "Enable permanent free express shipping", "Send quarterly exclusive gift based on purchase history"],
+    "expected_impact": "85% retention rate for VIP segment",
+    "priority": "critical"
+  },
+  {
+    "id": "RET013",
+    "category": "Category Expansion",
+    "trigger": "single_category_buyer",
+    "title": "Cross-Category Discovery Campaign",
+    "strategy": "Customers buying from a single category are at higher risk. Use collaborative filtering to introduce complementary categories. Offer a 'try something new' 25% discount for first purchase in a new category.",
+    "action_items": ["Generate cross-category recommendations using purchase data", "Offer 25% first-purchase discount in new category", "Create curated 'New Discovery' collection email"],
+    "expected_impact": "40% expansion to multi-category purchasing",
+    "priority": "medium"
+  },
+  {
+    "id": "RET014",
+    "category": "Seasonal Retention",
+    "trigger": "seasonal_churn_pattern",
+    "title": "Seasonal Surge Prevention",
+    "strategy": "Identify customers who churned post-holiday season previously. Pre-emptively lock them in with post-season exclusive deals, extended loyalty point validity, and 'New Year, Same Amazing You' campaigns.",
+    "action_items": ["Identify seasonal churn pattern in purchase history", "Launch pre-emptive post-season loyalty extension offer", "Create personalized 'Year in Review' engagement report"],
+    "expected_impact": "30% reduction in post-seasonal churn",
+    "priority": "medium"
+  },
+  {
+    "id": "RET015",
+    "category": "Feedback Loop",
+    "trigger": "general_churn_risk",
+    "title": "Voice of Customer Initiative",
+    "strategy": "Deploy a brief (3-question) satisfaction survey with a 500-point reward for completion. Use NPS score to identify detractors and immediately route them to a senior customer success agent.",
+    "action_items": ["Send 3-question NPS survey with 500-point reward", "Route all detractors (NPS 0-6) to senior agent within 1 hour", "Create personalized action plan based on survey responses"],
+    "expected_impact": "20% NPS improvement and 30% issue resolution",
+    "priority": "high"
+  }
+]
