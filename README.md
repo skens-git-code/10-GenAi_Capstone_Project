@@ -1,176 +1,188 @@
-# RetainIQ — E-Commerce Customer Retention Intelligence Platform
+# 🛒 RetainIQ — E-Commerce Customer Retention Intelligence Platform
 
-## Transforming Churn Prediction into Intelligent Intervention
+> **LangGraph-powered agentic AI** that predicts customer churn and generates structured, data-driven retention strategies using RAG retrieval + Chain-of-Thought reasoning.
 
-### Project Overview
-
-**RetainIQ** is an AI-powered **E-Commerce Customer Retention Intelligence Platform** that predicts customer churn using classical ML and evolves into an autonomous agentic strategist.
-
-- **Milestone 1:** Classical machine learning models trained on 8,000 synthetic e-commerce customers with 21 behavioural features.
-- **Milestone 2:** A full **LangGraph agentic pipeline** that autonomously reasons about churn risk, retrieves retention best practices via **RAG**, plans interventions, and generates structured reports.
+[![Streamlit](https://img.shields.io/badge/Built%20with-Streamlit-ff4b4b?logo=streamlit)](https://streamlit.io)
+[![LangGraph](https://img.shields.io/badge/Agent-LangGraph-6366f1)](https://langchain-ai.github.io/langgraph/)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776ab?logo=python)](https://python.org)
 
 ---
 
-### Technology Stack
+## 📋 Project Overview
 
-| Component | Technology |
-| :--- | :--- |
-| **ML Models** | Logistic Regression, Decision Tree, Random Forest, Gradient Boosting |
-| **Agent Framework** | **LangGraph** (StateGraph with 5 nodes) |
-| **RAG System** | TF-IDF Semantic Retriever over curated retention knowledge base |
-| **UI Framework** | Streamlit (Dark-mode Command Center UI) |
-| **Data Processing** | Pandas, NumPy, Scikit-learn |
-| **Visualization** | Plotly |
+**RetainIQ** is a two-milestone AI capstone project:
+
+- **Milestone 1** — Classical ML models trained on 8,000 synthetic e-commerce customers (21 behavioural features)
+- **Milestone 2** — A full **LangGraph agentic pipeline** that reasons about churn risk, retrieves retention strategies via **RAG**, builds intervention plans, and generates downloadable executive reports
 
 ---
 
-### Domain: E-Commerce (Not Telco)
-
-Unlike common churn prediction projects, RetainIQ focuses on **e-commerce customers** with features specifically designed for online retail:
-
-| Feature Category | Features |
-|---|---|
-| Demographics | Age, Gender, Country, Membership Tier |
-| Purchase Behaviour | Days Since Last Purchase, Total Orders, Avg. Order Value, Total Spend |
-| Engagement | Email Open Rate, App Sessions/Month, Cart Abandonment Rate |
-| Loyalty | Return Rate, Discount Usage Rate, Wishlist Items, Reviews, Referrals |
-| Account Health | Support Tickets, Payment Failures, Subscription Months |
-
----
-
-### LangGraph Agent Architecture
+## 🧠 LangGraph Pipeline Architecture
 
 ```
-Customer Profile
-       │
-       ▼
-┌──────────────────────────────────────────────────┐
-│              RetainIQ LangGraph Graph             │
-│                                                   │
-│  ┌─────────────┐    ┌──────────────────────────┐ │
-│  │  🔍 Analyzer │──▶│  📚 RAG Retriever         │ │
-│  │    Node      │   │  (TF-IDF + Knowledge Base)│ │
-│  └─────────────┘    └──────────────────────────┘ │
-│         │                        │                │
-│         ▼                        ▼                │
-│  ┌─────────────┐    ┌──────────────────────────┐ │
-│  │  🧠 Reasoner │──▶│  📋 Planner Node          │ │
-│  │    Node      │   │  (Action Timeline)        │ │
-│  └─────────────┘    └──────────────────────────┘ │
-│                                  │                │
-│                                  ▼                │
-│                    ┌──────────────────────────┐   │
-│                    │  📄 Report Generator Node │   │
-│                    └──────────────────────────┘   │
-└──────────────────────────────────────────────────┘
-       │
-       ▼
+Customer Profile Input
+        │
+        ▼
+┌──────────────────────────────────────────────────────────┐
+│                  RetainIQ — LangGraph Graph               │
+│                                                           │
+│  ┌─────────────┐    ┌─────────────────────────────────┐  │
+│  │ 🔍 Analyzer  │──▶│ 📚 RAG Retriever                 │  │
+│  │  Node        │   │  (TF-IDF + Knowledge Base)       │  │
+│  └─────────────┘   └─────────────────────────────────┘  │
+│         │                          │                      │
+│         ▼                          ▼                      │
+│  ┌─────────────┐    ┌─────────────────────────────────┐  │
+│  │ 🧠 Reasoner  │──▶│ 📋 Planner Node                  │  │
+│  │  Node        │   │  (Action Timeline)               │  │
+│  └─────────────┘   └─────────────────────────────────┘  │
+│                                    │                      │
+│                                    ▼                      │
+│                    ┌─────────────────────────────────┐   │
+│                    │ 📄 Report Generator Node         │   │
+│                    └─────────────────────────────────┘   │
+└──────────────────────────────────────────────────────────┘
+        │
+        ▼
 Structured Retention Report + Live Reasoning Trace
 ```
 
-#### Agent Nodes
+### Agent Node Reference
 
-| Node | Function |
-|---|---|
-| **🔍 Analyzer** | Runs ML model prediction, extracts churn probability and top risk features |
-| **📚 RAG Retriever** | Semantically queries 15 e-commerce retention strategies from knowledge base |
-| **🧠 Reasoner** | 5-step chain-of-thought reasoning: quantify risk → identify drivers → segment → align strategies → assess ROI |
-| **📋 Planner** | Builds prioritized intervention plan with action timeline |
-| **📄 Report Generator** | Generates structured markdown report with executive summary, strategy, timeline, and business impact |
-
----
-
-### ML Model Performance
-
-| Model | Accuracy | AUC-ROC |
-|---|---|---|
-| Logistic Regression | 78.5% | 0.864 |
-| Gradient Boosting | 75.8% | 0.851 |
-| Random Forest | 76.2% | 0.843 |
-| Decision Tree | 69.6% | 0.760 |
+| Node | Responsibility |
+|------|---------------|
+| 🔍 **Analyzer** | Runs selected ML model, computes churn probability, extracts top feature importances |
+| 📚 **RAG Retriever** | Semantic TF-IDF search over 15 curated e-commerce retention strategies |
+| 🧠 **Reasoner** | 5-step Chain-of-Thought: quantify risk → identify drivers → segment customer → align strategies → estimate ROI |
+| 📋 **Planner** | Builds prioritised intervention plan with urgency-aware action timeline |
+| 📄 **Report Generator** | Compiles full markdown executive report with strategy, timeline, and business impact |
 
 ---
 
-### Project Structure
+## 🤖 ML Model Performance
+
+Trained on 8,000 synthetic e-commerce customers:
+
+| Model | Accuracy | AUC-ROC | Best For |
+|-------|----------|---------|----------|
+| Logistic Regression | **78.5%** | **0.864** | Interpretable predictions |
+| Random Forest | 76.2% | 0.843 | Robust feature importances |
+| Gradient Boosting | 75.8% | 0.851 | Best generalisation |
+| Decision Tree | 69.6% | 0.760 | Full explainability |
+
+---
+
+## 📁 Project Structure
 
 ```
-genAI_capstone_project/
-├── app.py                              # RetainIQ Streamlit Application
-├── requirements.txt                    # Python dependencies
-├── README.md                           # Project documentation
+retainiq/
+├── app.py                          # Main Streamlit application (4 pages)
+├── requirements.txt                # Python dependencies
+├── README.md                       # This file
+├── Makefile                        # Dev commands
+├── .streamlit/
+│   └── config.toml                 # Theme + server configuration
 ├── data/
-│   ├── ecommerce_churn.csv             # Synthetic e-commerce dataset (8,000 customers)
-│   ├── ecommerce_retention_kb.json     # RAG Knowledge Base (15 strategies)
-│   └── generate_ecommerce_data.py      # Dataset generation script
+│   ├── generate_ecommerce_data.py  # Synthetic dataset generator
+│   ├── ecommerce_churn.csv         # 8,000-customer training dataset
+│   └── ecommerce_retention_kb.json # RAG knowledge base (15 strategies)
 ├── models/
 │   ├── ecommerce_logistic_regression.pkl
 │   ├── ecommerce_random_forest.pkl
-│   ├── ecommerce_decision_tree.pkl
 │   ├── ecommerce_gradient_boosting.pkl
+│   ├── ecommerce_decision_tree.pkl
 │   ├── ecommerce_scaler.pkl
 │   ├── ecommerce_encoders.pkl
 │   └── ecommerce_model_columns.pkl
 └── src/
-    ├── train_ecommerce_models.py       # Model training script
+    ├── train_ecommerce_models.py   # Model training script (run once)
     ├── agent/
-    │   ├── state.py                    # AgentState TypedDict
-    │   ├── nodes.py                    # 5 LangGraph agent nodes
-    │   └── graph.py                    # StateGraph definition + run_retention_pipeline()
+    │   ├── state.py                # AgentState TypedDict definition
+    │   ├── nodes.py                # 5 LangGraph agent node functions
+    │   └── graph.py                # StateGraph wiring + run_retention_pipeline()
     └── rag/
-        └── retriever.py                # TF-IDF RAG retriever
+        └── retriever.py            # TF-IDF semantic retriever (no API needed)
 ```
 
 ---
 
-### Getting Started
+## 🚀 Getting Started
 
-#### Installation
+### 1. Clone the repository
 
 ```bash
 git clone <repository-url>
-cd genAI_capstone_project
+cd retainiq
+```
+
+### 2. Install dependencies
+
+```bash
 pip install -r requirements.txt
 ```
 
-#### Generate Dataset & Train Models (one-time)
+### 3. (Optional) Re-generate dataset & retrain models
+
+> The trained models are already committed. Only run this if you want to regenerate:
 
 ```bash
 python data/generate_ecommerce_data.py
 python src/train_ecommerce_models.py
 ```
 
-#### Run RetainIQ
+### 4. Run the app
 
 ```bash
 streamlit run app.py
 ```
 
----
-
-### Application Flow
-
-1. **Home** — Overview of the RetainIQ platform, team info, agent architecture
-2. **Customer Input** — 21 e-commerce customer features across 3 categories
-3. **Model Selection** — Choose from 4 ML models (with accuracy/AUC displayed)
-4. **Agent Dashboard** — Live LangGraph pipeline execution with:
-   - Animated 5-node progress visualization
-   - Churn risk gauge + feature importance chart
-   - Live reasoning trace (chain-of-thought from all 5 nodes)
-   - RAG-retrieved retention strategy cards
-   - Intervention action timeline
-   - Downloadable structured retention report
+Navigate to **http://localhost:8501** in your browser.
 
 ---
 
-### Team
+## ☁️ Deployment (Streamlit Community Cloud)
 
-- Shreyash Golhani
-- Gokul VKS
-- Vaageesh Kumar Singh
-- Mohammad Affan Anas
+1. Push this repo to GitHub (ensure `models/*.pkl` files are committed)
+2. Go to [share.streamlit.io](https://share.streamlit.io) → **New app**
+3. Select your repo, set **Main file** = `app.py`
+4. Click **Deploy** — no environment variables needed
+
+> ℹ️ The `models/` directory must be committed to the repo since Streamlit Cloud has no training step. If models are too large for GitHub, use [Git LFS](https://git-lfs.github.com/).
 
 ---
 
-### License
+## 📊 Application Flow
 
-Developed for educational purposes — Intro to GenAI Capstone Project, 2026.
+| Page | Description |
+|------|-------------|
+| **🏠 Home** | Platform overview, pipeline architecture, stats |
+| **👤 Customer Profile** | 21-feature form across 3 categories (Demographics, Purchase, Engagement) |
+| **🤖 Model Selection** | Compare and choose from 4 ML classifiers |
+| **📊 AI Dashboard** | Live animated pipeline + full results (gauge, charts, strategies, report) |
+
+---
+
+## 🛠️ Technology Stack
+
+| Component | Technology |
+|-----------|-----------|
+| UI Framework | Streamlit + Custom CSS (Dark Glassmorphic) |
+| Agent Framework | **LangGraph** (StateGraph, 5 nodes) |
+| RAG System | Custom TF-IDF retriever (no external API) |
+| ML Models | Scikit-learn (LR, RF, DT, GB) |
+| Data Processing | Pandas, NumPy |
+| Visualisation | Plotly |
+| Fonts | Inter + JetBrains Mono (Google Fonts) |
+
+---
+
+## 👤 Author
+
+**Sarthak Mathapati**  
+Intro to GenAI · Capstone Project Milestone 2 · 2026
+
+---
+
+## 📄 License
+
+Developed for educational purposes. All rights reserved.

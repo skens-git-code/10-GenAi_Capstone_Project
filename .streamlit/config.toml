@@ -1,15 +1,17 @@
 [theme]
-base = "dark"
-primaryColor = "#00e5ff"
-backgroundColor = "#080d1a"
+base                    = "dark"
+primaryColor            = "#00e5ff"
+backgroundColor         = "#080d1a"
 secondaryBackgroundColor = "#0d1526"
-textColor = "#f0f6ff"
-font = "sans serif"
+textColor               = "#f0f6ff"
+font                    = "sans serif"
 
 [server]
-headless = true
-port = 8501
-enableCORS = false
+# headless = true is required for Streamlit Cloud deployment
+headless                = true
+port                    = 8501
+# enableCORS must stay true when enableXsrfProtection is true
+# (removing the false override eliminates the startup warning)
 
 [browser]
-gatherUsageStats = false
+gatherUsageStats        = false

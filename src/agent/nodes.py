@@ -1,393 +1,463 @@
 """
 RetainIQ — LangGraph Agent Nodes
-Five specialized nodes that form the agentic retention pipeline.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Five specialised nodes that form the agentic retention pipeline.
+Each node receives the full AgentState, enriches it, and returns it.
+
+Node Order:
+    1. analyzer_node        — ML churn prediction + feature importance
+    2. rag_retriever_node   — Semantic retrieval of retention strategies
+    3. reasoner_node        — Chain-of-thought risk analysis (5 steps)
+    4. planner_node         — Prioritised action plan + timeline
+    5. report_generator_node — Structured markdown executive report
 """
-import numpy as np
-from typing import Dict, Any, List
-from datetime import datetime
-import joblib
-import pandas as pd
+
+# ══════════════════════════════════════════════════════════════
+# IMPORTS
+# ══════════════════════════════════════════════════════════════
 import os
+import numpy as np
+import pandas as pd
+import joblib
+from datetime import datetime
 
 from src.agent.state import AgentState
 from src.rag.retriever import get_retriever
 
 
-# ─────────────────────────────────────────────
-# Helpers — Model Loading
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
+# MODEL LOADING HELPERS
+# Resolve models/ path relative to this file so the app works
+# regardless of the working directory it is launched from.
+# ══════════════════════════════════════════════════════════════
+_MODELS_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), '..', '..', 'models')
+)
 
-MODELS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'models')
-
-def _load_model(name: str):
-    return joblib.load(os.path.join(MODELS_DIR, name))
-
-def _get_model(model_name: str):
-    model_map = {
-        'Logistic Regression': 'ecommerce_logistic_regression.pkl',
-        'Random Forest': 'ecommerce_random_forest.pkl',
-        'Decision Tree': 'ecommerce_decision_tree.pkl',
-        'Gradient Boosting': 'ecommerce_gradient_boosting.pkl',
-    }
-    return _load_model(model_map[model_name])
-
-def _get_scaler():
-    return _load_model('ecommerce_scaler.pkl')
-
-def _get_columns():
-    return _load_model('ecommerce_model_columns.pkl')
-
-def _get_encoders():
-    return _load_model('ecommerce_encoders.pkl')
+# Map human-readable model names to their persisted .pkl filenames
+_MODEL_FILE_MAP = {
+    'Logistic Regression': 'ecommerce_logistic_regression.pkl',
+    'Random Forest':       'ecommerce_random_forest.pkl',
+    'Decision Tree':       'ecommerce_decision_tree.pkl',
+    'Gradient Boosting':   'ecommerce_gradient_boosting.pkl',
+}
 
 
-# ─────────────────────────────────────────────
+def _load_artefact(filename: str):
+    """Load a single joblib artefact from the models directory."""
+    return joblib.load(os.path.join(_MODELS_DIR, filename))
+
+
+def _load_ml_model(model_name: str):
+    """Return the sklearn model object for the given model name."""
+    return _load_artefact(_MODEL_FILE_MAP[model_name])
+
+
+def _load_scaler():
+    """Return the StandardScaler used for Logistic Regression inputs."""
+    return _load_artefact('ecommerce_scaler.pkl')
+
+
+def _load_feature_columns():
+    """Return the ordered list of feature column names."""
+    return _load_artefact('ecommerce_model_columns.pkl')
+
+
+def _load_encoders():
+    """Return the dict of LabelEncoders for categorical columns."""
+    return _load_artefact('ecommerce_encoders.pkl')
+
+
+# Categorical columns that require label-encoding before prediction
+_CATEGORICAL_COLUMNS = ['gender', 'country', 'membership_tier', 'preferred_category']
+
+
+# ══════════════════════════════════════════════════════════════
 # NODE 1 — Analyzer Node
-# ─────────────────────────────────────────────
-
+# Responsibility: Run the selected ML model on the customer
+# profile, derive churn probability, map to risk level, and
+# extract top feature importance drivers.
+# ══════════════════════════════════════════════════════════════
 def analyzer_node(state: AgentState) -> AgentState:
     """
-    Analyzes the customer profile using the selected ML model.
-    Computes churn probability, risk level, and top risk factors.
+    Analyzes a customer profile using the chosen ML classifier.
+
+    Outputs added to state:
+        churn_probability  — float in [0, 1]
+        churn_risk_level   — 'critical' | 'high' | 'medium' | 'low'
+        top_risk_factors   — list of dicts with feature, importance, value
     """
     state['current_node'] = 'analyzer'
     state['reasoning_steps'] = state.get('reasoning_steps', [])
     state['reasoning_steps'].append(
         "🔍 **Analyzer**: Loading customer profile and running ML churn prediction model..."
     )
-    
-    profile = state['customer_profile']
+
+    profile    = state['customer_profile']
     model_name = state['selected_model']
-    
+
     try:
-        model = _get_model(model_name)
-        scaler = _get_scaler()
-        columns = _get_columns()
-        encoders = _get_encoders()
-        
-        # Build feature vector
-        cat_cols = ['gender', 'country', 'membership_tier', 'preferred_category']
+        # Load all required artefacts
+        model    = _load_ml_model(model_name)
+        scaler   = _load_scaler()
+        columns  = _load_feature_columns()
+        encoders = _load_encoders()
+
+        # Label-encode categorical fields using the trained encoders
         encoded_profile = dict(profile)
-        for col in cat_cols:
+        for col in _CATEGORICAL_COLUMNS:
             if col in encoded_profile and col in encoders:
                 try:
-                    encoded_profile[col] = int(encoders[col].transform([encoded_profile[col]])[0])
-                except Exception:
+                    encoded_profile[col] = int(
+                        encoders[col].transform([encoded_profile[col]])[0]
+                    )
+                except ValueError:
+                    # Unseen category — fall back to 0 (most common class)
                     encoded_profile[col] = 0
-        
-        row = {col: encoded_profile.get(col, 0) for col in columns}
-        X = pd.DataFrame([row])[columns]
-        
-        # Scale for models that need it
-        if model_name == 'Logistic Regression':
-            X_input = scaler.transform(X)
-        else:
-            X_input = X.values
-        
-        prob = model.predict_proba(X_input)[0]
-        churn_prob = float(prob[1])
-        
-        # Determine risk level
-        if churn_prob >= 0.75:
+
+        # Build the ordered feature matrix expected by the model
+        feature_row = {col: encoded_profile.get(col, 0) for col in columns}
+        X = pd.DataFrame([feature_row])[columns]
+
+        # Logistic Regression requires scaled inputs; tree models do not
+        X_input = scaler.transform(X) if model_name == 'Logistic Regression' else X.values
+
+        # Run prediction
+        churn_probability = float(model.predict_proba(X_input)[0][1])
+
+        # Map probability to a risk category
+        if churn_probability >= 0.75:
             risk_level = "critical"
-        elif churn_prob >= 0.55:
+        elif churn_probability >= 0.55:
             risk_level = "high"
-        elif churn_prob >= 0.35:
+        elif churn_probability >= 0.35:
             risk_level = "medium"
         else:
             risk_level = "low"
-        
-        # Feature importances
+
+        # Extract feature importances (works for all model types)
         if hasattr(model, 'feature_importances_'):
             importances = model.feature_importances_
         elif hasattr(model, 'coef_'):
             importances = np.abs(model.coef_[0])
         else:
             importances = np.ones(len(columns))
-        
-        feature_importance_pairs = sorted(
-            zip(columns, importances), key=lambda x: x[1], reverse=True
-        )[:6]
-        
+
+        # Build sorted feature-importance list (top 6)
         top_risk_factors = [
             {
-                "feature": f.replace('_', ' ').title(),
+                "feature":    feat.replace('_', ' ').title(),
                 "importance": round(float(imp), 4),
-                "value": profile.get(f, 'N/A'),
-                "raw_key": f
+                "value":      profile.get(feat, 'N/A'),
+                "raw_key":    feat,
             }
-            for f, imp in feature_importance_pairs
+            for feat, imp in sorted(
+                zip(columns, importances), key=lambda x: x[1], reverse=True
+            )[:6]
         ]
-        
-        state['churn_probability'] = churn_prob
-        state['churn_risk_level'] = risk_level
-        state['top_risk_factors'] = top_risk_factors
-        
+
+        # Persist outputs to shared state
+        state['churn_probability']  = churn_probability
+        state['churn_risk_level']   = risk_level
+        state['top_risk_factors']   = top_risk_factors
+
         state['reasoning_steps'].append(
-            f"✅ **Analyzer Complete**: Churn probability = **{churn_prob:.1%}** | "
+            f"✅ **Analyzer Complete**: Churn probability = **{churn_probability:.1%}** | "
             f"Risk level = **{risk_level.upper()}** | "
-            f"Top driver = **{top_risk_factors[0]['feature']}** (importance: {top_risk_factors[0]['importance']:.3f})"
+            f"Top driver = **{top_risk_factors[0]['feature']}** "
+            f"(importance: {top_risk_factors[0]['importance']:.3f})"
         )
-        
-    except Exception as e:
+
+    except Exception as err:
+        # Safe fallback — pipeline continues with neutral defaults
         state['churn_probability'] = 0.5
-        state['churn_risk_level'] = 'medium'
-        state['top_risk_factors'] = []
-        state['reasoning_steps'].append(f"⚠️ **Analyzer Warning**: {str(e)}")
-    
+        state['churn_risk_level']  = 'medium'
+        state['top_risk_factors']  = []
+        state['reasoning_steps'].append(f"⚠️ **Analyzer Warning**: {err}")
+
     state['completed_nodes'] = state.get('completed_nodes', []) + ['analyzer']
     return state
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
 # NODE 2 — RAG Retriever Node
-# ─────────────────────────────────────────────
-
+# Responsibility: Build a rich semantic query from the customer's
+# risk context and retrieve the top-4 matching retention
+# strategies from the local knowledge base via TF-IDF.
+# ══════════════════════════════════════════════════════════════
 def rag_retriever_node(state: AgentState) -> AgentState:
     """
-    Retrieves relevant retention strategies from the knowledge base
-    using semantic search based on the customer's risk profile.
+    Retrieves relevant retention strategies from the knowledge base.
+
+    Outputs added to state:
+        retrieval_query      — string query used for retrieval
+        retrieved_strategies — list of top-k strategy dicts with relevance score
     """
     state['current_node'] = 'rag_retriever'
     state['reasoning_steps'].append(
         "📚 **RAG Retriever**: Querying retention strategy knowledge base for relevant interventions..."
     )
-    
-    profile = state['customer_profile']
-    risk_level = state['churn_risk_level']
-    churn_prob = state['churn_probability']
-    top_factors = state['top_risk_factors']
-    
-    # Build a semantic query from the customer's risk profile
-    factor_names = [f['raw_key'] for f in top_factors[:3]]
-    
-    query_parts = [
+
+    profile       = state['customer_profile']
+    risk_level    = state['churn_risk_level']
+    churn_prob    = state['churn_probability']
+    top_factors   = state['top_risk_factors']
+
+    # Build a query string from the customer's behavioural context
+    factor_keys = [f['raw_key'] for f in top_factors[:3]]
+    query_terms  = [
         f"{risk_level} churn risk customer",
         f"membership tier {profile.get('membership_tier', 'Bronze')}",
     ]
-    if 'days_since_last_purchase' in factor_names:
-        query_parts.append("win-back re-engagement campaign lapsed customer")
-    if 'cart_abandonment_rate' in factor_names:
-        query_parts.append("cart abandonment recovery email push notification")
-    if 'support_tickets' in factor_names:
-        query_parts.append("customer service complaints proactive support")
-    if 'email_open_rate' in factor_names:
-        query_parts.append("email personalization low engagement")
-    if 'app_sessions_per_month' in factor_names:
-        query_parts.append("app engagement gamification push notification")
-    if 'payment_failures' in factor_names:
-        query_parts.append("payment failure frictionless recovery billing")
-    if 'return_rate' in factor_names:
-        query_parts.append("high returns product quality improvement")
-    if 'discount_usage_rate' in factor_names:
-        query_parts.append("discount loyalty points reward program")
-    if 'subscription_months' in factor_names:
-        query_parts.append("new customer onboarding loyalty early stage retention")
-    
+
+    # Append domain-specific keywords based on top risk drivers
+    _driver_keywords = {
+        'days_since_last_purchase': "win-back re-engagement campaign lapsed customer",
+        'cart_abandonment_rate':    "cart abandonment recovery email push notification",
+        'support_tickets':          "customer service complaints proactive support",
+        'email_open_rate':          "email personalisation low engagement re-activation",
+        'app_sessions_per_month':   "app engagement gamification push notification",
+        'payment_failures':         "payment failure frictionless recovery billing",
+        'return_rate':              "high returns product quality satisfaction",
+        'discount_usage_rate':      "discount loyalty points reward programme",
+        'subscription_months':      "new customer onboarding early stage retention",
+    }
+    for key, keyword in _driver_keywords.items():
+        if key in factor_keys:
+            query_terms.append(keyword)
+
+    # Boost query for critical VIP customers
     if churn_prob >= 0.75:
-        query_parts.append("VIP critical high value customer white glove retention")
-    
-    query = ' '.join(query_parts)
-    state['retrieval_query'] = query
-    
-    retriever = get_retriever()
-    strategies = retriever.retrieve(query, top_k=4)
-    state['retrieved_strategies'] = strategies
-    
-    strategy_names = [s['title'] for s in strategies]
+        query_terms.append("VIP critical high-value customer white-glove intervention")
+
+    retrieval_query = ' '.join(query_terms)
+    state['retrieval_query'] = retrieval_query
+
+    # Execute retrieval
+    retriever         = get_retriever()
+    retrieved         = retriever.retrieve(retrieval_query, top_k=4)
+    state['retrieved_strategies'] = retrieved
+
+    strategy_titles = [s['title'] for s in retrieved]
     state['reasoning_steps'].append(
-        f"✅ **RAG Complete**: Retrieved **{len(strategies)} strategies** — "
-        f"{', '.join(strategy_names[:2])} and {len(strategies)-2} more"
+        f"✅ **RAG Complete**: Retrieved **{len(retrieved)} strategies** — "
+        f"{', '.join(strategy_titles[:2])} and {len(retrieved) - 2} more."
     )
-    
+
     state['completed_nodes'] = state.get('completed_nodes', []) + ['rag_retriever']
     return state
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
 # NODE 3 — Reasoner Node (Chain-of-Thought)
-# ─────────────────────────────────────────────
-
+# Responsibility: 5-step structured reasoning that synthesises
+# ML predictions + RAG context into human-readable insights.
+# ══════════════════════════════════════════════════════════════
 def reasoner_node(state: AgentState) -> AgentState:
     """
-    Multi-step chain-of-thought reasoning about the customer's churn risk.
-    Synthesizes ML predictions + RAG context → structured insights.
+    Multi-step chain-of-thought reasoning about churn risk.
+
+    Reasoning steps:
+        1. Risk quantification
+        2. Primary driver analysis
+        3. Customer segmentation
+        4. Strategy alignment
+        5. Intervention feasibility & ROI estimate
+
+    Outputs added to state:
+        customer_segment — human-readable segment label
+        reasoning_steps  — extended with CoT trace entries
     """
     state['current_node'] = 'reasoner'
     state['reasoning_steps'].append(
         "🧠 **Reasoner**: Performing chain-of-thought analysis of risk factors and strategy alignment..."
     )
-    
-    profile = state['customer_profile']
-    churn_prob = state['churn_probability']
-    risk_level = state['churn_risk_level']
-    top_factors = state['top_risk_factors']
-    strategies = state['retrieved_strategies']
-    
-    # Step 1: Determine customer segment
-    tier = profile.get('membership_tier', 'Bronze')
-    total_spend = profile.get('total_spend', 0)
-    sub_months = profile.get('subscription_months', 1)
-    
-    if tier in ['Gold', 'Platinum'] or total_spend > 5000:
-        segment = 'High-Value Customer'
+
+    profile      = state['customer_profile']
+    churn_prob   = state['churn_probability']
+    risk_level   = state['churn_risk_level']
+    top_factors  = state['top_risk_factors']
+    strategies   = state['retrieved_strategies']
+
+    # ── Step 1: Determine customer segment ──────────────────────
+    membership_tier = profile.get('membership_tier', 'Bronze')
+    total_spend     = profile.get('total_spend', 0)
+    sub_months      = profile.get('subscription_months', 1)
+
+    if membership_tier in ['Gold', 'Platinum'] or total_spend > 5000:
+        customer_segment = 'High-Value Customer'
     elif sub_months < 6:
-        segment = 'New Customer (< 6 months)'
+        customer_segment = 'New Customer (< 6 months)'
     elif profile.get('discount_usage_rate', 0) > 0.6:
-        segment = 'Price-Sensitive Customer'
+        customer_segment = 'Price-Sensitive Customer'
     elif profile.get('app_sessions_per_month', 0) < 3:
-        segment = 'Disengaged Customer'
+        customer_segment = 'Disengaged Customer'
     elif profile.get('support_tickets', 0) > 5:
-        segment = 'Service-Distressed Customer'
+        customer_segment = 'Service-Distressed Customer'
     else:
-        segment = 'Standard Customer'
-    
-    state['customer_segment'] = segment
-    
-    # Step 2: Chain-of-thought reasoning trace (deterministic, structured)
-    cot_steps = []
-    
-    cot_steps.append(
-        f"**Step 1 — Risk Quantification**: Model predicts {churn_prob:.1%} churn probability. "
-        f"Threshold analysis: {'ABOVE' if churn_prob > 0.5 else 'BELOW'} 50% churn threshold. "
-        f"Risk classification: {risk_level.upper()}."
-    )
-    
-    driver = top_factors[0] if top_factors else {}
-    cot_steps.append(
-        f"**Step 2 — Primary Driver Analysis**: The strongest churn signal is "
-        f"'{driver.get('feature', 'N/A')}' with importance score {driver.get('importance', 0):.4f}. "
-        f"Current value: {driver.get('value', 'N/A')}. This suggests the customer is "
-        f"{'disengaged behaviorally' if 'session' in str(driver.get('raw_key','')) or 'email' in str(driver.get('raw_key','')) else 'experiencing service or value friction'}."
-    )
-    
-    cot_steps.append(
-        f"**Step 3 — Customer Segmentation**: Based on spending pattern (total spend: "
-        f"${profile.get('total_spend', 0):,.0f}), membership ({tier}), and tenure "
-        f"({sub_months} months), this customer is classified as: **{segment}**."
-    )
-    
-    cot_steps.append(
-        f"**Step 4 — Strategy Alignment**: Retrieved {len(strategies)} retention strategies from "
-        f"knowledge base. Top match: '{strategies[0]['title'] if strategies else 'N/A'}' "
-        f"(relevance: {strategies[0].get('relevance_score', 0):.3f}). "
-        f"Strategy priorities: {', '.join(set(s['priority'] for s in strategies))}."
-    )
-    
-    cot_steps.append(
-        f"**Step 5 — Intervention Feasibility**: Given {risk_level} risk level, recommend "
-        f"{'immediate escalation with high-impact interventions' if risk_level in ['critical', 'high'] else 'proactive engagement with medium-priority interventions'}. "
-        f"Expected ROI: Retaining this {'high-value' if total_spend > 2000 else 'standard'} customer "
-        f"is estimated to preserve ${total_spend * 0.3:,.0f} in future lifetime value."
-    )
-    
-    state['reasoning_steps'].extend([f"  → {step}" for step in cot_steps])
+        customer_segment = 'Standard Customer'
+
+    state['customer_segment'] = customer_segment
+
+    # ── Chain-of-Thought Reasoning Steps ────────────────────────
+    primary_driver = top_factors[0] if top_factors else {}
+
+    cot_entries = [
+        (
+            f"**Step 1 — Risk Quantification**: Model predicts {churn_prob:.1%} churn probability. "
+            f"Threshold → {'ABOVE' if churn_prob > 0.5 else 'BELOW'} 50%. "
+            f"Classification: **{risk_level.upper()}**."
+        ),
+        (
+            f"**Step 2 — Primary Driver Analysis**: Strongest signal is "
+            f"'{primary_driver.get('feature', 'N/A')}' with importance "
+            f"{primary_driver.get('importance', 0):.4f}. "
+            f"Current value: {primary_driver.get('value', 'N/A')}. "
+            f"Suggests the customer is "
+            f"{'behaviourally disengaged' if any(k in str(primary_driver.get('raw_key','')) for k in ['session','email']) else 'experiencing service or value friction'}."
+        ),
+        (
+            f"**Step 3 — Customer Segmentation**: Total spend ${total_spend:,.0f}, "
+            f"tier {membership_tier}, tenure {sub_months} months → classified as **{customer_segment}**."
+        ),
+        (
+            f"**Step 4 — Strategy Alignment**: Retrieved {len(strategies)} strategies. "
+            f"Best match: '{strategies[0]['title'] if strategies else 'N/A'}' "
+            f"(relevance: {strategies[0].get('relevance_score', 0):.3f}). "
+            f"Priority mix: {', '.join(sorted(set(s['priority'] for s in strategies)))}."
+        ),
+        (
+            f"**Step 5 — Intervention Feasibility**: {risk_level.capitalize()} risk → recommend "
+            f"{'immediate escalation with high-impact interventions' if risk_level in ['critical', 'high'] else 'proactive engagement with targeted campaigns'}. "
+            f"Retaining this {'high-value' if total_spend > 2000 else 'standard'} customer "
+            f"preserves an estimated ${total_spend * 0.3:,.0f} in future lifetime value."
+        ),
+    ]
+
+    # Append substeps as indented trace lines and a completion marker
+    state['reasoning_steps'].extend([f"  → {entry}" for entry in cot_entries])
     state['reasoning_steps'].append(
-        f"✅ **Reasoner Complete**: Customer identified as **{segment}** with {risk_level.upper()} risk. "
-        f"Chain-of-thought analysis complete across 5 reasoning steps."
+        f"✅ **Reasoner Complete**: Customer identified as **{customer_segment}** "
+        f"with {risk_level.upper()} risk. Chain-of-thought analysis complete."
     )
-    
+
     state['completed_nodes'] = state.get('completed_nodes', []) + ['reasoner']
     return state
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
 # NODE 4 — Planner Node
-# ─────────────────────────────────────────────
-
+# Responsibility: Rank retrieved strategies by priority and
+# build a time-phased intervention plan with owners.
+# ══════════════════════════════════════════════════════════════
 def planner_node(state: AgentState) -> AgentState:
     """
-    Generates a prioritized retention intervention plan based on
-    the reasoner's analysis and retrieved strategies.
+    Generates a prioritised retention intervention plan.
+
+    Outputs added to state:
+        primary_strategy        — highest-priority strategy dict
+        secondary_strategies    — remaining strategy dicts
+        action_timeline         — list of {timeframe, action, owner} dicts
+        estimated_retention_lift — string like '50–70%'
     """
     state['current_node'] = 'planner'
     state['reasoning_steps'].append(
-        "📋 **Planner**: Building prioritized retention intervention plan with action timeline..."
+        "📋 **Planner**: Building prioritised retention intervention plan with action timeline..."
     )
-    
+
     strategies = state['retrieved_strategies']
     risk_level = state['churn_risk_level']
-    segment = state['customer_segment']
-    churn_prob = state['churn_probability']
-    profile = state['customer_profile']
-    
-    # Primary strategy (highest priority from retrieved)
-    priority_order = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
-    sorted_strategies = sorted(strategies, key=lambda s: priority_order.get(s.get('priority', 'low'), 4))
-    
-    primary = sorted_strategies[0] if sorted_strategies else {}
-    secondary = sorted_strategies[1:] if len(sorted_strategies) > 1 else []
-    
-    state['primary_strategy'] = primary
-    state['secondary_strategies'] = secondary
-    
-    # Build action timeline
-    timeline = []
+
+    # Sort strategies by priority (critical → high → medium → low)
+    _priority_rank = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
+    ranked = sorted(strategies, key=lambda s: _priority_rank.get(s.get('priority', 'low'), 4))
+
+    primary_strategy     = ranked[0] if ranked else {}
+    secondary_strategies = ranked[1:] if len(ranked) > 1 else []
+
+    state['primary_strategy']     = primary_strategy
+    state['secondary_strategies'] = secondary_strategies
+
+    # Build a timeline appropriate to the urgency of the risk level
+    action_timeline = []
     if risk_level in ['critical', 'high']:
-        timeline.append({"timeframe": "Within 2 Hours", "action": f"Deploy primary strategy: {primary.get('title', 'N/A')}", "owner": "Customer Success Team"})
-        timeline.append({"timeframe": "Day 1", "action": f"Execute: {primary.get('action_items', [''])[0]}", "owner": "Automated System"})
-        if secondary:
-            timeline.append({"timeframe": "Day 3", "action": f"Begin secondary: {secondary[0].get('title', '')}", "owner": "Marketing Team"})
-        timeline.append({"timeframe": "Day 7", "action": "Follow-up satisfaction survey (NPS)", "owner": "Customer Success Team"})
-        timeline.append({"timeframe": "Day 30", "action": "Evaluate retention outcome & adjust plan if needed", "owner": "Analytics Team"})
+        action_timeline = [
+            {"timeframe": "Within 2 Hours", "action": f"Deploy primary campaign: {primary_strategy.get('title', 'N/A')}", "owner": "Customer Success"},
+            {"timeframe": "Day 1",          "action": primary_strategy.get('action_items', [''])[0] if primary_strategy.get('action_items') else "Send personalised outreach", "owner": "Automated System"},
+            {"timeframe": "Day 3",          "action": f"Activate: {secondary_strategies[0].get('title', '')} " if secondary_strategies else "Run follow-up engagement check", "owner": "Marketing Team"},
+            {"timeframe": "Day 7",          "action": "Send NPS satisfaction survey & gather feedback", "owner": "Customer Success"},
+            {"timeframe": "Day 30",         "action": "Evaluate retention outcome & re-score churn risk", "owner": "Analytics Team"},
+        ]
     else:
-        timeline.append({"timeframe": "Day 1-3", "action": f"Launch campaign: {primary.get('title', 'N/A')}", "owner": "Marketing Team"})
-        if secondary:
-            timeline.append({"timeframe": "Day 7", "action": f"Activate: {secondary[0].get('title', '')}", "owner": "Automated System"})
-        timeline.append({"timeframe": "Day 14", "action": "Mid-point check-in & engagement assessment", "owner": "Customer Success Team"})
-        timeline.append({"timeframe": "Day 30", "action": "Evaluate campaign effectiveness & churn re-score", "owner": "Analytics Team"})
-    
-    state['action_timeline'] = timeline
-    
-    # Estimate retention lift
-    impact_map = {
-        'critical': '70-85%',
-        'high': '50-70%',
-        'medium': '30-50%',
-        'low': '15-30%'
-    }
-    state['estimated_retention_lift'] = impact_map.get(risk_level, '30-50%')
-    
+        action_timeline = [
+            {"timeframe": "Day 1–3",  "action": f"Launch campaign: {primary_strategy.get('title', 'N/A')}", "owner": "Marketing Team"},
+            {"timeframe": "Day 7",    "action": f"Activate: {secondary_strategies[0].get('title', '')} " if secondary_strategies else "Trigger engagement nurture sequence", "owner": "Automated System"},
+            {"timeframe": "Day 14",   "action": "Mid-point check-in & engagement assessment", "owner": "Customer Success"},
+            {"timeframe": "Day 30",   "action": "Evaluate campaign effectiveness & churn re-score", "owner": "Analytics Team"},
+        ]
+
+    state['action_timeline'] = action_timeline
+
+    # Map risk level to expected retention improvement range
+    _lift_map = {'critical': '70–85%', 'high': '50–70%', 'medium': '30–50%', 'low': '15–30%'}
+    state['estimated_retention_lift'] = _lift_map.get(risk_level, '30–50%')
+
     state['reasoning_steps'].append(
-        f"✅ **Planner Complete**: Primary strategy = **{primary.get('title', 'N/A')}** | "
-        f"{len(timeline)} action items across timeline | "
+        f"✅ **Planner Complete**: Primary strategy = **{primary_strategy.get('title', 'N/A')}** | "
+        f"{len(action_timeline)} action items | "
         f"Estimated retention lift = **{state['estimated_retention_lift']}**"
     )
-    
+
     state['completed_nodes'] = state.get('completed_nodes', []) + ['planner']
     return state
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════
 # NODE 5 — Report Generator Node
-# ─────────────────────────────────────────────
-
+# Responsibility: Synthesise all agent outputs into a structured
+# markdown executive report ready for download or display.
+# ══════════════════════════════════════════════════════════════
 def report_generator_node(state: AgentState) -> AgentState:
     """
-    Generates a structured markdown retention report synthesizing
-    all agent outputs into an executive-ready document.
+    Compiles a structured markdown retention intelligence report.
+
+    Report sections:
+        - Executive Summary table
+        - Customer Profile snapshot
+        - Top Churn Risk Drivers (with importance bars)
+        - Primary Retention Strategy + action items
+        - Supporting Strategies (up to 3)
+        - Intervention Action Timeline
+        - Business Impact Analysis & ROI estimate
+        - Agent Pipeline Summary
+
+    Outputs added to state:
+        final_report    — full markdown string
+        report_metadata — dict with key stats for logging
     """
     state['current_node'] = 'report_generator'
     state['reasoning_steps'].append(
         "📄 **Report Generator**: Compiling structured retention intelligence report..."
     )
-    
-    profile = state['customer_profile']
-    churn_prob = state['churn_probability']
-    risk_level = state['churn_risk_level']
-    segment = state['customer_segment']
-    top_factors = state['top_risk_factors']
-    primary = state['primary_strategy']
-    secondary_list = state['secondary_strategies']
-    timeline = state['action_timeline']
-    retention_lift = state['estimated_retention_lift']
-    model_name = state['selected_model']
-    
-    risk_emoji = {'critical': '🔴', 'high': '🟠', 'medium': '🟡', 'low': '🟢'}
-    now = datetime.now().strftime("%B %d, %Y at %H:%M")
-    
+
+    # Unpack required state values
+    profile             = state['customer_profile']
+    churn_probability   = state['churn_probability']
+    risk_level          = state['churn_risk_level']
+    customer_segment    = state['customer_segment']
+    top_factors         = state['top_risk_factors']
+    primary_strategy    = state['primary_strategy']
+    secondary_strategies = state['secondary_strategies']
+    action_timeline     = state['action_timeline']
+    retention_lift      = state['estimated_retention_lift']
+    model_name          = state['selected_model']
+
+    RISK_EMOJI = {'critical': '🔴', 'high': '🟠', 'medium': '🟡', 'low': '🟢'}
+    generated_at = datetime.now().strftime("%B %d, %Y at %H:%M")
+
+    # ── Build report string ───────────────────────────────────────
     report = f"""# 🛒 RetainIQ — Customer Retention Intelligence Report
-*Generated by RetainIQ Agentic AI System | {now}*
+*Generated by RetainIQ Agentic AI System | {generated_at}*
 
 ---
 
@@ -396,16 +466,16 @@ def report_generator_node(state: AgentState) -> AgentState:
 | Metric | Value |
 |--------|-------|
 | **Customer ID** | {profile.get('customer_id', 'N/A')} |
-| **Churn Probability** | {churn_prob:.1%} |
-| **Risk Level** | {risk_emoji.get(risk_level, '⚪')} {risk_level.upper()} |
-| **Customer Segment** | {segment} |
+| **Churn Probability** | {churn_probability:.1%} |
+| **Risk Level** | {RISK_EMOJI.get(risk_level, '⚪')} {risk_level.upper()} |
+| **Customer Segment** | {customer_segment} |
 | **Membership Tier** | {profile.get('membership_tier', 'N/A')} |
 | **ML Model Used** | {model_name} |
 | **Estimated Retention Lift** | {retention_lift} with recommended interventions |
 
 ---
 
-## 👤 Customer Profile
+## 👤 Customer Profile Snapshot
 
 | Feature | Value |
 |---------|-------|
@@ -414,7 +484,7 @@ def report_generator_node(state: AgentState) -> AgentState:
 | Subscription Months | {profile.get('subscription_months', 'N/A')} |
 | Days Since Last Purchase | {profile.get('days_since_last_purchase', 'N/A')} days |
 | Total Orders | {profile.get('total_orders', 'N/A')} |
-| Average Order Value | ${profile.get('average_order_value', 0):,.2f} |
+| Avg. Order Value | ${profile.get('average_order_value', 0):,.2f} |
 | Total Spend | ${profile.get('total_spend', 0):,.2f} |
 | App Sessions/Month | {profile.get('app_sessions_per_month', 'N/A')} |
 | Cart Abandonment Rate | {float(profile.get('cart_abandonment_rate', 0)):.0%} |
@@ -429,51 +499,54 @@ def report_generator_node(state: AgentState) -> AgentState:
 | Rank | Feature | Importance Score |
 |------|---------|-----------------|
 """
-    
-    for i, factor in enumerate(top_factors[:5], 1):
-        bar = "█" * int(factor['importance'] * 50)
-        report += f"| {i} | {factor['feature']} | {factor['importance']:.4f} `{bar}` |\n"
-    
+
+    for rank, factor in enumerate(top_factors[:5], 1):
+        bar = "█" * max(1, int(factor['importance'] * 50))
+        report += f"| {rank} | {factor['feature']} | {factor['importance']:.4f} `{bar}` |\n"
+
     report += f"""
 ---
 
 ## 🎯 Primary Retention Strategy
 
-### {primary.get('title', 'N/A')}
-**Category:** {primary.get('category', 'N/A')}  
-**Priority:** {primary.get('priority', 'N/A').upper()}  
-**Expected Impact:** {primary.get('expected_impact', 'N/A')}
+### {primary_strategy.get('title', 'N/A')}
+**Category:** {primary_strategy.get('category', 'N/A')}  
+**Priority:** {primary_strategy.get('priority', 'N/A').upper()}  
+**Expected Impact:** {primary_strategy.get('expected_impact', 'N/A')}
 
 **Strategy:**  
-{primary.get('strategy', 'N/A')}
+{primary_strategy.get('strategy', 'N/A')}
 
 **Action Items:**
 """
-    
-    for item in primary.get('action_items', []):
-        report += f"- ✅ {item}\n"
-    
-    if secondary_list:
+
+    for action_item in primary_strategy.get('action_items', []):
+        report += f"- ✅ {action_item}\n"
+
+    if secondary_strategies:
         report += "\n---\n\n## 📌 Supporting Strategies\n\n"
-        for i, strat in enumerate(secondary_list[:3], 1):
-            report += f"### {i}. {strat.get('title', 'N/A')}\n"
+        for idx, strat in enumerate(secondary_strategies[:3], 1):
+            report += f"### {idx}. {strat.get('title', 'N/A')}\n"
             report += f"**Category:** {strat.get('category', 'N/A')} | **Priority:** {strat.get('priority', 'N/A').upper()}\n\n"
-            report += f"{strat.get('strategy', 'N/A')[:200]}...\n\n"
-    
+            report += f"{strat.get('strategy', 'N/A')[:220]}…\n\n"
+
     report += "\n---\n\n## 📅 Retention Action Plan Timeline\n\n"
     report += "| Timeframe | Action | Owner |\n|-----------|--------|-------|\n"
-    for item in timeline:
-        report += f"| {item['timeframe']} | {item['action']} | {item['owner']} |\n"
-    
+    for tl_item in action_timeline:
+        report += f"| {tl_item['timeframe']} | {tl_item['action']} | {tl_item['owner']} |\n"
+
+    total_spend_val = float(profile.get('total_spend', 0))
     report += f"""
 ---
 
 ## 📈 Business Impact Analysis
 
-- **Retention Intervention Success Probability:** {retention_lift}
-- **Current Lifetime Value at Risk:** ${float(profile.get('total_spend', 0)) * 2.5:,.0f} (estimated 2.5× current spend)
-- **Average Telco Retention Cost:** $25–$150 per retained customer
-- **ROI on Retention:** {'High — VIP customer, every dollar spent on retention yields significant LTV' if float(profile.get('total_spend', 0)) > 3000 else 'Moderate — standard intervention cost justified'}
+| Metric | Estimate |
+|--------|----------|
+| **Retention Success Probability** | {retention_lift} |
+| **Lifetime Value at Risk** | ${total_spend_val * 2.5:,.0f} (2.5× current spend) |
+| **Avg. Retention Cost** | $25–$150 per retained customer |
+| **ROI Classification** | {'High — VIP customer, every retention dollar yields significant LTV' if total_spend_val > 3000 else 'Moderate — standard intervention cost is well justified'} |
 
 ---
 
@@ -481,32 +554,32 @@ def report_generator_node(state: AgentState) -> AgentState:
 
 | Node | Status | Output |
 |------|--------|--------|
-| 🔍 Analyzer | ✅ Complete | Churn probability: {churn_prob:.1%} |
+| 🔍 Analyzer | ✅ Complete | Churn probability: {churn_probability:.1%} |
 | 📚 RAG Retriever | ✅ Complete | {len(state.get('retrieved_strategies', []))} strategies retrieved |
-| 🧠 Reasoner | ✅ Complete | Segment: {segment} |
-| 📋 Planner | ✅ Complete | {len(timeline)} action items |
+| 🧠 Reasoner | ✅ Complete | Segment: {customer_segment} |
+| 📋 Planner | ✅ Complete | {len(action_timeline)} action items |
 | 📄 Report Generator | ✅ Complete | Full report generated |
 
 ---
-*RetainIQ Agentic AI System — LangGraph Pipeline v2.0 | E-Commerce Retention Intelligence*
+*RetainIQ Agentic AI System — LangGraph Pipeline v2.0 | E-Commerce Retention Intelligence*  
+*Author: Sarthak Mathapati | Intro to GenAI · Capstone Milestone 2 · 2026*
 """
-    
+
     state['final_report'] = report
     state['report_metadata'] = {
-        'generated_at': now,
-        'risk_level': risk_level,
-        'churn_probability': churn_prob,
-        'model_used': model_name,
-        'segment': segment,
-        'strategies_count': len(state.get('retrieved_strategies', []))
+        'generated_at':      generated_at,
+        'risk_level':        risk_level,
+        'churn_probability': churn_probability,
+        'model_used':        model_name,
+        'segment':           customer_segment,
+        'strategies_count':  len(state.get('retrieved_strategies', [])),
     }
-    
+
     state['reasoning_steps'].append(
-        "✅ **Report Generator Complete**: Structured retention intelligence report generated. "
-        f"Report contains executive summary, customer profile, risk drivers, primary strategy, "
-        f"supporting strategies, action timeline, and business impact analysis."
+        "✅ **Report Generator Complete**: Executive report compiled with 8 structured sections, "
+        "including drivers, strategies, timeline, and business impact analysis."
     )
-    
+
     state['completed_nodes'] = state.get('completed_nodes', []) + ['report_generator']
-    state['current_node'] = 'complete'
+    state['current_node']    = 'complete'
     return state
